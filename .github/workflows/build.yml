@@ -1,0 +1,69 @@
+name: Testes e build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # necessário para publicar a release
+
+jobs:
+  testes:
+    name: Testes (firmware simulado + programa)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bibliotecas do sistema para o Qt sem tela
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libasound2-dev
+      - name: Dependências
+        run: pip install -r software/requirements-dev.txt
+      - name: Compilar o simulador do firmware
+        run: bash firmware/simulador/compilar.sh
+      - name: Rodar os testes
+        working-directory: software
+        env:
+          FWSIM: ${{ github.workspace }}/firmware/simulador/build/fwsim
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+  windows:
+    name: Gerar PedaleiraMIDI.exe
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependências
+        run: pip install -r software/requirements-dev.txt
+      - name: Testes rápidos
+        working-directory: software
+        run: python -m pytest -q
+      - name: PyInstaller
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name PedaleiraMIDI
+          --icon software/pedaleira_app/recursos/icone.ico
+          --add-data "software/pedaleira_app/recursos;pedaleira_app/recursos"
+          --paths software
+          software/run_pedaleira.py
+      - name: Guardar o .exe (aba Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PedaleiraMIDI-windows
+          path: dist/PedaleiraMIDI.exe
+      - name: Publicar release (só em tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/PedaleiraMIDI.exe
+            firmware/pedaleira_controlador/pedaleira_controlador.ino
+          generate_release_notes: true

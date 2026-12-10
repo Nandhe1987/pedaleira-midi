@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="1000" height="640" fill="#ffffff"/>
+  <text x="500" y="32" text-anchor="middle" font-size="20" font-weight="bold" fill="#1d2330">Pedaleira MIDI — ligações</text>
+
+  <!-- ESP32 -->
+  <rect x="380" y="70" width="240" height="470" rx="10" fill="#1d2330"/>
+  <text x="500" y="98" text-anchor="middle" font-size="16" font-weight="bold" fill="#fff">ESP32 Dev Module</text>
+  <text x="500" y="116" text-anchor="middle" font-size="11" fill="#9aa3b5">(na expansion board)</text>
+  <g fill="#e6e8ee" font-size="12">
+    <text x="392" y="160">GPIO 13</text><text x="392" y="190">GPIO 14</text>
+    <text x="392" y="220">GPIO 27</text><text x="392" y="250">GPIO 26</text>
+    <text x="392" y="300">GPIO 25</text><text x="392" y="330">GPIO 33</text>
+    <text x="392" y="360">GPIO 32</text><text x="392" y="390">GPIO 18</text>
+    <text x="392" y="450">GND</text>
+    <text x="608" y="160" text-anchor="end">3V3</text>
+    <text x="608" y="190" text-anchor="end">GND</text>
+    <text x="608" y="220" text-anchor="end">GPIO 21 (SDA)</text>
+    <text x="608" y="250" text-anchor="end">GPIO 22 (SCL)</text>
+    <text x="608" y="330" text-anchor="end">GPIO 4</text>
+    <text x="608" y="360" text-anchor="end">5V</text>
+    <text x="608" y="390" text-anchor="end">GND</text>
+    <text x="608" y="470" text-anchor="end" fill="#9aa3b5">GPIO 34 (expressão, opcional)</text>
+  </g>
+  <rect x="455" y="510" width="90" height="22" rx="4" fill="#3a4152"/>
+  <text x="500" y="526" text-anchor="middle" font-size="11" fill="#fff">USB (PC / 5 V)</text>
+
+  <!-- Footswitches -->
+  <text x="150" y="132" text-anchor="middle" font-weight="bold" fill="#1d2330">Footswitches (momentâneos)</text>
+  <g font-size="12" fill="#1d2330">
+    <text x="40" y="164">SW1  preset 1</text><text x="40" y="194">SW2  preset 2</text>
+    <text x="40" y="224">SW3  preset 3</text><text x="40" y="254">SW4  preset 4</text>
+    <text x="40" y="304">SW5  FX</text><text x="40" y="334">SW6  MOD</text>
+    <text x="40" y="364">SW7  DELAY</text><text x="40" y="394">SW8  REVERB</text>
+  </g>
+  <g stroke="#2a6fdb" stroke-width="2" fill="none">
+    <path d="M150 160 H380"/><path d="M150 190 H380"/><path d="M150 220 H380"/><path d="M150 250 H380"/>
+    <path d="M150 300 H380"/><path d="M150 330 H380"/><path d="M150 360 H380"/><path d="M150 390 H380"/>
+  </g>
+  <g fill="#2a6fdb"><circle cx="150" cy="160" r="4"/><circle cx="150" cy="190" r="4"/><circle cx="150" cy="220" r="4"/><circle cx="150" cy="250" r="4"/>
+    <circle cx="150" cy="300" r="4"/><circle cx="150" cy="330" r="4"/><circle cx="150" cy="360" r="4"/><circle cx="150" cy="390" r="4"/></g>
+  <path d="M30 150 V445 H380" stroke="#1d2330" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+  <text x="38" y="470" font-size="11" fill="#5a6275">o outro terminal de TODOS os footswitches vai no GND</text>
+  <text x="38" y="486" font-size="11" fill="#5a6275">(o firmware usa INPUT_PULLUP: sem resistores)</text>
+
+  <!-- OLED -->
+  <rect x="740" y="110" width="230" height="190" rx="8" fill="#f2f4f8" stroke="#1d2330" stroke-width="2"/>
+  <text x="855" y="136" text-anchor="middle" font-weight="bold" fill="#1d2330">OLED SSD1306 0,96"</text>
+  <text x="855" y="154" text-anchor="middle" font-size="11" fill="#5a6275">128×64, I2C (4 pinos)</text>
+  <g font-size="12" fill="#1d2330">
+    <text x="755" y="204">VCC</text><text x="755" y="229">GND</text>
+    <text x="755" y="254">SDA</text><text x="755" y="279">SCL</text></g>
+  <g stroke-width="2" fill="none">
+    <path d="M620 156 H712 V200 H740" stroke="#d62828"/>
+    <path d="M620 186 H700 V225 H740" stroke="#1d2330"/>
+    <path d="M620 216 H688 V250 H740" stroke="#8a2be2"/>
+    <path d="M620 246 H676 V275 H740" stroke="#8a2be2"/>
+  </g>
+
+  <!-- LEDs -->
+  <rect x="740" y="320" width="230" height="230" rx="8" fill="#f2f4f8" stroke="#1d2330" stroke-width="2"/>
+  <text x="855" y="346" text-anchor="middle" font-weight="bold" fill="#1d2330">8 LEDs WS2812B</text>
+  <g font-size="12" fill="#1d2330">
+    <text x="755" y="376">DIN do LED 1</text>
+    <text x="755" y="406">+5V de todos os LEDs</text>
+    <text x="755" y="436">GND de todos os LEDs</text>
+  </g>
+  <g stroke-width="2" fill="none">
+    <path d="M620 326 H640" stroke="#e07b00"/>
+    <path d="M674 326 H712 V372 H740" stroke="#e07b00"/>
+    <path d="M620 356 H700 V402 H740" stroke="#d62828"/>
+    <path d="M620 386 H688 V432 H740" stroke="#1d2330"/>
+  </g>
+  <rect x="640" y="319" width="34" height="14" rx="2" fill="#ffd28a" stroke="#e07b00"/>
+  <text x="657" y="312" text-anchor="middle" font-size="10" fill="#e07b00">330–470 Ω</text>
+  <g font-size="11" fill="#1d2330">
+    <text x="755" y="466">Capacitor 470–1000 µF (≥ 6,3 V)</text>
+    <text x="755" y="482">entre +5V e GND, junto do LED 1</text>
+  </g>
+  <g font-size="11" fill="#5a6275">
+    <text x="755" y="500">faixa "−" do capacitor no GND</text>
+    <text x="755" y="524">DOUT de cada LED → DIN do próximo</text>
+  </g>
+
+  <text x="500" y="600" text-anchor="middle" font-size="12" fill="#5a6275">Ordem física dos LEDs no código: ledMap = {7, 6, 5, 4, 0, 1, 2, 3} — ajuste se a sua corrente estiver em outra ordem.</text>
+</svg>

@@ -1,0 +1,38 @@
+name: 🐞 Problema / Bug
+description: Algo não funciona como deveria / Something isn't working
+labels: [bug]
+body:
+  - type: textarea
+    id: oque
+    attributes:
+      label: O que aconteceu? / What happened?
+      description: Descreva o problema e o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir / Steps to reproduce
+      placeholder: |
+        1. Liguei a pedaleira...
+        2. Apertei SW4 + SW8...
+        3. ...
+  - type: input
+    id: firmware
+    attributes:
+      label: Versão do firmware / Firmware version
+      placeholder: "1.0 (aparece no programa ao conectar)"
+  - type: input
+    id: programa
+    attributes:
+      label: Versão do programa e sistema / App version and OS
+      placeholder: "1.0.0 — Windows 11"
+  - type: dropdown
+    id: modo
+    attributes:
+      label: Modo / Mode
+      options: ["Blackbox (Bluetooth)", "PC (USB)", "Atualização sem fio / Wireless update"]
+  - type: textarea
+    id: extra
+    attributes:
+      label: Fotos, vídeos ou log / Photos, video or log
