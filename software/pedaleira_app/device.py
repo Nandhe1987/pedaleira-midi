@@ -35,6 +35,15 @@ RESPOSTA_DE = {
 }
 
 
+def eh_mensagem_de_canal(msg: bytes) -> bool:
+    """A pedaleira só envia Program Change e Control Change.
+
+    Qualquer outra coisa (bytes soltos de tempo real, ruído ao reiniciar o
+    ESP32...) é descartada para não chegar na DAW.
+    """
+    return len(msg) >= 2 and 0x80 <= msg[0] <= 0xEF
+
+
 class Transporte(Protocol):
     def read(self, n: int) -> bytes: ...
     def write(self, data: bytes) -> int: ...
@@ -136,7 +145,8 @@ class Pedaleira:
             if dados:
                 for tipo, msg in self._parser.feed(dados):
                     if tipo == "midi":
-                        self.ao_midi(msg)
+                        if eh_mensagem_de_canal(msg):
+                            self.ao_midi(msg)
                     else:
                         self._tratar_sysex(msg)
             self._despachar()
