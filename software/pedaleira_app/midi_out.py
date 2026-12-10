@@ -17,18 +17,43 @@ except ImportError:            # pragma: no cover - depende do sistema
     rtmidi = None
 
 
+_motivo_indisponivel = ""
+
+
 def disponivel() -> bool:
-    return rtmidi is not None
+    """True se dá para usar MIDI neste computador.
+
+    Ter a biblioteca instalada não basta: em máquinas sem sistema de MIDI
+    (por exemplo, um servidor sem placa de som) criar a saída gera erro.
+    """
+    global _motivo_indisponivel
+    if rtmidi is None:
+        _motivo_indisponivel = "python-rtmidi não instalado"
+        return False
+    try:
+        m = rtmidi.MidiOut()
+        m.delete()
+        return True
+    except Exception as e:      # ex.: ALSA sem /dev/snd/seq
+        _motivo_indisponivel = str(e) or e.__class__.__name__
+        return False
+
+
+def motivo_indisponivel() -> str:
+    return _motivo_indisponivel
 
 
 def pode_criar_virtual() -> bool:
-    return rtmidi is not None and not sys.platform.startswith("win")
+    return not sys.platform.startswith("win") and disponivel()
 
 
 def listar_portas() -> list[str]:
-    if rtmidi is None:
+    if not disponivel():
         return []
-    m = rtmidi.MidiOut()
+    try:
+        m = rtmidi.MidiOut()
+    except Exception:
+        return []
     try:
         return m.get_ports()
     finally:

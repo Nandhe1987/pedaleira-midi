@@ -318,7 +318,7 @@ class JanelaPrincipal(QMainWindow):
         self.cb_midi.blockSignals(True)
         self.cb_midi.clear()
         if not midi_out.disponivel():
-            self.cb_midi.addItem("Saída MIDI indisponível (python-rtmidi não instalado)", None)
+            self.cb_midi.addItem(f"Saída MIDI indisponível ({midi_out.motivo_indisponivel()})", None)
             self.cb_midi.setEnabled(False)
             self.cb_midi.blockSignals(False)
             return
