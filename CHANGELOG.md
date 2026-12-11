@@ -1,5 +1,16 @@
 # Histórico de versões / Changelog
 
+## [1.1.0] — 2026-12
+
+### Programa Pedaleira MIDI
+- Idiomas: português, inglês e espanhol, com troca na hora pelo seletor 🌐 (abre no idioma do sistema).
+- Botão **♥ Doar** (PayPal) e janela **Sobre**.
+- A ponte repassa para a DAW só mensagens de preset e efeito (ignora ruído da USB).
+- Não trava em computadores sem sistema de MIDI: só avisa que a saída está indisponível.
+
+### Projeto
+- README em espanhol.
+
 ## [1.0.0] — 2026-12
 
 Primeira versão pública. / First public release.

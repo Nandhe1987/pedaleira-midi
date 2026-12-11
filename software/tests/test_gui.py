@@ -31,7 +31,8 @@ def test_fluxo_completo_na_interface(monkeypatch, tmp_path):
     transporte = TransporteSimulado()
     monkeypatch.setattr(mw, "abrir_serial", lambda porta: transporte)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
-    j = mw.JanelaPrincipal()
+    mw.QSettings("PedaleiraMIDI", "PedaleiraMIDI").remove("idioma")
+    j = mw.JanelaPrincipal(idioma="pt")
     j.cb_serial.clear(); j.cb_serial.addItem("COM3 — USB-SERIAL CH340", "COM3")
     j.show()
 
@@ -76,6 +77,43 @@ def test_fluxo_completo_na_interface(monkeypatch, tmp_path):
     j._salvar_backup()
     assert arq.exists() and "Solo Acao" in arq.read_text(encoding="utf-8")
 
+    # Troca de idioma com tudo conectado: textos mudam, estado e conexão continuam
+    j.tabela.item(9, 3).setText("Pendente")            # edição ainda não enviada
+    j.abas.setCurrentIndex(1)
+    j.cb_idioma.setCurrentIndex(j.cb_idioma.findData("en"))
+    app.processEvents()
+    assert j.abas.tabText(1) == "Settings" and j.abas.currentIndex() == 1
+    assert j.bt_conectar.text() == "Disconnect"
+    assert j.lbl_rodape.text().startswith("Backup saved to")      # rodapé traduzido
+    assert j.bt_enviar_presets.text() == "Send changes (1)"
+    assert j.tabela.item(9, 3).text() == "Pendente" and j.sp_brilho.value() == 150
+    j._rodape_conectado()
+    j.cb_idioma.setCurrentIndex(j.cb_idioma.findData("es"))
+    app.processEvents()
+    assert j.lbl_rodape.text().startswith("Conectado — firmware 1.0, modo Blackbox")
+    assert j.abas.tabText(1) == "Ajustes" and j.bt_conectar.text() == "Desconectar"
+    transporte._cmd("B 2")                               # a pedaleira continua conversando
+    esperar(app, lambda: j.status is not None and j.status.slot == 1)
+    assert "Blackbox:" in j.lbl_modo.text()
+    assert mw.QSettings("PedaleiraMIDI", "PedaleiraMIDI").value("idioma") == "es"
+
     j.grab().save(str(tmp_path / "tela.png"))
     os.environ.get("SALVAR_TELA") and j.grab().save(os.environ["SALVAR_TELA"])
+    j.close()
+
+
+def test_botao_doar_aparece_so_com_link(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    from pedaleira_app import projeto
+    monkeypatch.setattr(projeto, "LINK_DOACAO", "")
+    j = mw.JanelaPrincipal(idioma="en")
+    assert not hasattr(j, "bt_doar")
+    j.close()
+    abertos = []
+    monkeypatch.setattr(projeto, "LINK_DOACAO", "https://www.paypal.com/donate/?hosted_button_id=TESTE")
+    monkeypatch.setattr(mw.QDesktopServices, "openUrl", lambda url: abertos.append(url.toString()))
+    j = mw.JanelaPrincipal(idioma="es")
+    assert j.bt_doar.text() == "♥  Donar"
+    j.bt_doar.click()
+    assert abertos == ["https://www.paypal.com/donate/?hosted_button_id=TESTE"]
     j.close()

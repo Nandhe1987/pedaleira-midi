@@ -4,8 +4,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette
+from PySide6.QtCore import QLocale, QObject, QSettings, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication, QColorDialog, QComboBox, QFileDialog, QFormLayout, QGridLayout,
     QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -13,20 +13,21 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .. import __version__, backup, midi_out
+from .. import __version__, backup, i18n, midi_out, projeto
 from .. import protocol as P
 from ..device import Pedaleira, abrir_serial, listar_portas
+from ..i18n import t
 
 NUM_PRESETS = 80
-CONJ_NOMES = {P.CONJ_BLACKBOX: "Blackbox (Bluetooth)", P.CONJ_PC: "Computador (modo PC)"}
 COR_LIGADO = "#2ee676"
+COR_DICA = "color:#8b93a5;"
 
 
 class _Ponte(QObject):
     """Leva os avisos da thread da serial para a thread da interface."""
     evento = Signal(object)
     midi = Signal(bytes)
-    erro = Signal(str)
+    erro = Signal(str, str)
 
 
 class BotaoCor(QPushButton):
@@ -45,20 +46,22 @@ class BotaoCor(QPushButton):
         return (self.cor.red(), self.cor.green(), self.cor.blue())
 
     def _escolher(self) -> None:
-        c = QColorDialog.getColor(self.cor, self, "Cor do banco")
+        c = QColorDialog.getColor(self.cor, self, t("config.cor_titulo"))
         if c.isValid():
             self.definir((c.red(), c.green(), c.blue()))
 
 
 class JanelaPrincipal(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, idioma: str | None = None) -> None:
         super().__init__()
         self.setWindowTitle(f"Pedaleira MIDI {__version__}")
-        self.resize(980, 720)
+        self.resize(1000, 740)
         self.cfg = QSettings("PedaleiraMIDI", "PedaleiraMIDI")
+        i18n.definir(idioma or self.cfg.value("idioma", "") or i18n.do_sistema(QLocale.system().name()))
 
         self.ped: Pedaleira | None = None
         self.saida: midi_out.SaidaMidi | None = None
+        self.midi_escolha: tuple[str, str] = (self.cfg.value("midi_tipo", ""), self.cfg.value("midi_nome", ""))
         self.info: P.Info | None = None
         self.config = P.Config()
         self.presets: dict[int, list[P.Preset]] = {
@@ -67,72 +70,104 @@ class JanelaPrincipal(QMainWindow):
         self.status: P.Status | None = None
         self._preenchendo = False
         self._tarefa_total = 0
+        self._tarefa_chave = ""
         self._tentativas_ping = 0
+        self._rodape_estado: tuple[str, dict, bool] = ("rodape.desconectado", {}, False)
 
         self.ponte = _Ponte()
         self.ponte.evento.connect(self._ao_evento)
         self.ponte.midi.connect(self._ao_midi_monitor)
         self.ponte.erro.connect(self._ao_erro)
 
-        central = QWidget()
-        lay = QVBoxLayout(central)
-        lay.addWidget(self._montar_conexao())
-        lay.addWidget(self._montar_ao_vivo())
-        self.abas = QTabWidget()
-        self.abas.addTab(self._montar_presets(), "Presets")
-        self.abas.addTab(self._montar_config(), "Configurações")
-        self.abas.addTab(self._montar_monitor(), "Monitor MIDI")
-        self.abas.addTab(self._montar_backup(), "Backup")
-        lay.addWidget(self.abas, 1)
-        self.setCentralWidget(central)
-
-        self.lbl_rodape = QLabel("Desconectado")
+        self.lbl_rodape = QLabel()
         self.statusBar().addWidget(self.lbl_rodape, 1)
-
         self.timer_progresso = QTimer(self, interval=100, timeout=self._atualizar_progresso)
         self.timer_ping = QTimer(self, interval=1500, timeout=self._repetir_ping)
 
+        self._montar_ui()
         self._atualizar_portas_serial()
-        self._atualizar_portas_midi()
+        self._atualizar_portas_midi(reabrir=True)
         self._habilitar(False)
+        self._rodape("rodape.desconectado")
 
     # ================================================================= montagem
+    def _montar_ui(self) -> None:
+        central = QWidget()
+        lay = QVBoxLayout(central)
+        lay.addLayout(self._montar_topo())
+        lay.addWidget(self._montar_conexao())
+        lay.addWidget(self._montar_ao_vivo())
+        self.abas = QTabWidget()
+        self.abas.addTab(self._montar_presets(), t("abas.presets"))
+        self.abas.addTab(self._montar_config(), t("abas.config"))
+        self.abas.addTab(self._montar_monitor(), t("abas.monitor"))
+        self.abas.addTab(self._montar_backup(), t("abas.backup"))
+        lay.addWidget(self.abas, 1)
+        self.setCentralWidget(central)
+
+    def _montar_topo(self) -> QHBoxLayout:
+        h = QHBoxLayout()
+        h.addStretch(1)
+        globo = QLabel("🌐")
+        globo.setToolTip(t("topo.idioma_tip"))
+        h.addWidget(globo)
+        self.cb_idioma = QComboBox()
+        self.cb_idioma.setToolTip(t("topo.idioma_tip"))
+        for cod, nome in i18n.IDIOMAS.items():
+            self.cb_idioma.addItem(nome, cod)
+        self.cb_idioma.setCurrentIndex(self.cb_idioma.findData(i18n.atual()))
+        self.cb_idioma.currentIndexChanged.connect(lambda: self._trocar_idioma(self.cb_idioma.currentData()))
+        h.addWidget(self.cb_idioma)
+        if projeto.LINK_DOACAO:
+            self.bt_doar = QPushButton(t("topo.doar"))
+            self.bt_doar.setToolTip(t("topo.doar_tip"))
+            self.bt_doar.setCursor(Qt.PointingHandCursor)
+            self.bt_doar.setStyleSheet("QPushButton { background:#ffc439; color:#111; font-weight:700; "
+                                       "border-radius:6px; padding:5px 14px; } "
+                                       "QPushButton:hover { background:#ffd56b; }")
+            self.bt_doar.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(projeto.LINK_DOACAO)))
+            h.addWidget(self.bt_doar)
+        bt_sobre = QPushButton(t("topo.sobre"))
+        bt_sobre.clicked.connect(self._mostrar_sobre)
+        h.addWidget(bt_sobre)
+        return h
+
     def _montar_conexao(self) -> QGroupBox:
-        g = QGroupBox("Conexão")
+        g = QGroupBox(t("conexao.titulo"))
         grid = QGridLayout(g)
 
-        grid.addWidget(QLabel("Pedaleira (USB):"), 0, 0)
+        grid.addWidget(QLabel(t("conexao.pedaleira")), 0, 0)
         self.cb_serial = QComboBox()
         self.cb_serial.setMinimumWidth(320)
         grid.addWidget(self.cb_serial, 0, 1)
         b = QPushButton("↻")
-        b.setToolTip("Procurar portas de novo")
+        b.setToolTip(t("conexao.atualizar_tip"))
         b.setFixedWidth(36)
         b.clicked.connect(self._atualizar_portas_serial)
         grid.addWidget(b, 0, 2)
-        self.bt_conectar = QPushButton("Conectar")
+        self.bt_conectar = QPushButton(t("conexao.desconectar") if self.ped else t("conexao.conectar"))
         self.bt_conectar.setMinimumWidth(130)
         self.bt_conectar.clicked.connect(self._alternar_conexao)
         grid.addWidget(self.bt_conectar, 0, 3)
 
-        grid.addWidget(QLabel("Saída MIDI (para a DAW):"), 1, 0)
+        grid.addWidget(QLabel(t("conexao.saida_midi")), 1, 0)
         self.cb_midi = QComboBox()
         self.cb_midi.currentIndexChanged.connect(self._escolher_midi)
         grid.addWidget(self.cb_midi, 1, 1)
         b2 = QPushButton("↻")
         b2.setFixedWidth(36)
-        b2.setToolTip("Procurar portas MIDI de novo")
-        b2.clicked.connect(self._atualizar_portas_midi)
+        b2.setToolTip(t("conexao.atualizar_tip"))
+        b2.clicked.connect(lambda: self._atualizar_portas_midi(reabrir=True))
         grid.addWidget(b2, 1, 2)
         self.lbl_midi = QLabel("")
         self.lbl_midi.setWordWrap(True)
-        self.lbl_midi.setStyleSheet("color:#8b93a5;")
+        self.lbl_midi.setStyleSheet(COR_DICA)
         grid.addWidget(self.lbl_midi, 2, 1, 1, 3)
         grid.setColumnStretch(1, 1)
         return g
 
     def _montar_ao_vivo(self) -> QGroupBox:
-        g = QGroupBox("Agora na pedaleira")
+        g = QGroupBox(t("aovivo.titulo"))
         h = QHBoxLayout(g)
         self.lbl_preset = QLabel("—")
         f = QFont(); f.setPointSize(20); f.setBold(True)
@@ -146,7 +181,7 @@ class JanelaPrincipal(QMainWindow):
             self.lbl_blocos.append(l)
             h.addWidget(l)
         self.lbl_modo = QLabel("")
-        self.lbl_modo.setMinimumWidth(170)
+        self.lbl_modo.setMinimumWidth(190)
         self.lbl_modo.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         h.addWidget(self.lbl_modo)
         self._pintar_blocos(0)
@@ -156,30 +191,29 @@ class JanelaPrincipal(QMainWindow):
         w = QWidget()
         v = QVBoxLayout(w)
         h = QHBoxLayout()
-        h.addWidget(QLabel("Conjunto:"))
+        h.addWidget(QLabel(t("presets.conjunto")))
         self.cb_conj = QComboBox()
-        for c, nome in CONJ_NOMES.items():
-            self.cb_conj.addItem(nome, c)
+        self.cb_conj.addItem(t("conj.blackbox"), P.CONJ_BLACKBOX)
+        self.cb_conj.addItem(t("conj.pc"), P.CONJ_PC)
         self.cb_conj.currentIndexChanged.connect(self._preencher_tabela)
         h.addWidget(self.cb_conj)
         h.addStretch(1)
-        self.bt_ler_presets = QPushButton("Ler da pedaleira")
+        self.bt_ler_presets = QPushButton(t("presets.ler"))
         self.bt_ler_presets.clicked.connect(lambda: self._ler_presets(self._conj()))
         h.addWidget(self.bt_ler_presets)
-        self.bt_enviar_presets = QPushButton("Enviar alterações")
+        self.bt_enviar_presets = QPushButton(t("presets.enviar"))
         self.bt_enviar_presets.clicked.connect(self._enviar_presets)
         h.addWidget(self.bt_enviar_presets)
         v.addLayout(h)
 
-        dica = QLabel("Dê dois cliques no nome para editar (até 16 letras, sem acentos). "
-                      "Marque os blocos que ficam ligados em cada preset. As alterações "
-                      "só vão para a pedaleira quando você clicar em <b>Enviar alterações</b>.")
+        dica = QLabel(t("presets.dica"))
         dica.setWordWrap(True)
-        dica.setStyleSheet("color:#8b93a5;")
+        dica.setStyleSheet(COR_DICA)
         v.addWidget(dica)
 
         self.tabela = QTableWidget(NUM_PRESETS, 4 + len(P.BLOCOS))
-        self.tabela.setHorizontalHeaderLabels(["Banco", "Pedal", "Preset", "Nome", *P.BLOCOS])
+        self.tabela.setHorizontalHeaderLabels(
+            [t("col.banco"), t("col.pedal"), t("col.preset"), t("col.nome"), *P.BLOCOS])
         self.tabela.verticalHeader().setVisible(False)
         hh = self.tabela.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
@@ -200,7 +234,7 @@ class JanelaPrincipal(QMainWindow):
         w = QWidget()
         v = QVBoxLayout(w)
 
-        g1 = QGroupBox("LEDs e pedais")
+        g1 = QGroupBox(t("config.leds"))
         f1 = QFormLayout(g1)
         hb = QHBoxLayout()
         self.sl_brilho = QSlider(Qt.Horizontal)
@@ -211,19 +245,19 @@ class JanelaPrincipal(QMainWindow):
         self.sp_brilho.valueChanged.connect(self.sl_brilho.setValue)
         hb.addWidget(self.sl_brilho, 1)
         hb.addWidget(self.sp_brilho)
-        f1.addRow("Brilho dos LEDs:", hb)
+        f1.addRow(t("config.brilho"), hb)
         self.sp_janela = QSpinBox()
         self.sp_janela.setRange(30, 500)
         self.sp_janela.setSingleStep(10)
         self.sp_janela.setSuffix(" ms")
-        self.sp_janela.setToolTip("Tempo para apertar dois pedais juntos (combinações de banco).")
-        f1.addRow("Tempo das combinações:", self.sp_janela)
+        self.sp_janela.setToolTip(t("config.janela_tip"))
+        f1.addRow(t("config.janela"), self.sp_janela)
         v.addWidget(g1)
 
-        g2 = QGroupBox("Números de CC dos blocos")
+        g2 = QGroupBox(t("config.ccs"))
         gr = QGridLayout(g2)
-        gr.addWidget(QLabel("<b>USB (computador)</b>"), 0, 1)
-        gr.addWidget(QLabel("<b>Bluetooth (Blackbox)</b>"), 0, 2)
+        gr.addWidget(QLabel(t("config.usb")), 0, 1)
+        gr.addWidget(QLabel(t("config.ble")), 0, 2)
         self.sp_cc_usb, self.sp_cc_ble = [], []
         for i, nome in enumerate(P.BLOCOS):
             gr.addWidget(QLabel(nome), i + 1, 0)
@@ -231,31 +265,31 @@ class JanelaPrincipal(QMainWindow):
             a.setRange(0, 127); b.setRange(0, 127)
             gr.addWidget(a, i + 1, 1); gr.addWidget(b, i + 1, 2)
             self.sp_cc_usb.append(a); self.sp_cc_ble.append(b)
-        aviso = QLabel("Na USB, evite o CC 0 (as DAWs usam como Bank Select). "
-                       "Na Blackbox v23, nunca use o CC 20 (derruba o Bluetooth dela).")
+        aviso = QLabel(t("config.aviso"))
         aviso.setWordWrap(True)
-        aviso.setStyleSheet("color:#8b93a5;")
+        aviso.setStyleSheet(COR_DICA)
         gr.addWidget(aviso, 5, 0, 1, 3)
         v.addWidget(g2)
 
-        g3 = QGroupBox("Cores dos bancos (repetem a cada 8 bancos)")
+        g3 = QGroupBox(t("config.cores"))
         gc = QGridLayout(g3)
         self.bt_cores = []
         for k in range(8):
-            b = BotaoCor(f"Bancos {k + 1}, {k + 9}, {k + 17}" if k < 4 else f"Bancos {k + 1}, {k + 9}")
+            lista = f"{k + 1}, {k + 9}, {k + 17}" if k < 4 else f"{k + 1}, {k + 9}"
+            b = BotaoCor(t("config.bancos", lista=lista))
             gc.addWidget(b, k // 4, k % 4)
             self.bt_cores.append(b)
         v.addWidget(g3)
 
         h = QHBoxLayout()
-        b_padrao = QPushButton("Restaurar padrões")
+        b_padrao = QPushButton(t("config.padrao"))
         b_padrao.clicked.connect(lambda: self._mostrar_config(P.Config()))
         h.addWidget(b_padrao)
         h.addStretch(1)
-        self.bt_ler_config = QPushButton("Ler da pedaleira")
+        self.bt_ler_config = QPushButton(t("presets.ler"))
         self.bt_ler_config.clicked.connect(lambda: self.ped and self.ped.ler_config())
         h.addWidget(self.bt_ler_config)
-        self.bt_enviar_config = QPushButton("Enviar para a pedaleira")
+        self.bt_enviar_config = QPushButton(t("config.enviar"))
         self.bt_enviar_config.clicked.connect(self._enviar_config)
         h.addWidget(self.bt_enviar_config)
         v.addLayout(h)
@@ -267,9 +301,9 @@ class JanelaPrincipal(QMainWindow):
         w = QWidget()
         v = QVBoxLayout(w)
         h = QHBoxLayout()
-        h.addWidget(QLabel("Mensagens MIDI que a pedaleira enviou para a DAW:"))
+        h.addWidget(QLabel(t("monitor.titulo")))
         h.addStretch(1)
-        b = QPushButton("Limpar")
+        b = QPushButton(t("monitor.limpar"))
         h.addWidget(b)
         v.addLayout(h)
         self.monitor = QPlainTextEdit()
@@ -283,17 +317,13 @@ class JanelaPrincipal(QMainWindow):
     def _montar_backup(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        t = QLabel(
-            "<p>O backup guarda num arquivo <b>todas as configurações</b> e os <b>dois conjuntos "
-            "de presets</b> (nomes e blocos), para restaurar depois ou passar para outra pedaleira.</p>"
-            "<p>Ao <b>abrir</b> um backup, os dados aparecem no programa e são enviados para a "
-            "pedaleira conectada.</p>")
-        t.setWordWrap(True)
-        v.addWidget(t)
+        texto = QLabel(t("backup.texto"))
+        texto.setWordWrap(True)
+        v.addWidget(texto)
         h = QHBoxLayout()
-        self.bt_salvar_backup = QPushButton("Salvar backup…")
+        self.bt_salvar_backup = QPushButton(t("backup.salvar"))
         self.bt_salvar_backup.clicked.connect(self._salvar_backup)
-        self.bt_abrir_backup = QPushButton("Abrir backup…")
+        self.bt_abrir_backup = QPushButton(t("backup.abrir"))
         self.bt_abrir_backup.clicked.connect(self._abrir_backup)
         h.addWidget(self.bt_salvar_backup)
         h.addWidget(self.bt_abrir_backup)
@@ -302,37 +332,101 @@ class JanelaPrincipal(QMainWindow):
         v.addStretch(1)
         return w
 
+    # ================================================================= idioma
+    def _trocar_idioma(self, cod: str) -> None:
+        if not cod or cod == i18n.atual():
+            return
+        # Guarda o que está na tela (inclusive edições ainda não enviadas)
+        config_tela = self._config_da_tela()
+        conj, aba = self._conj(), self.abas.currentIndex()
+        monitor = self.monitor.toPlainText()
+        tarefa_visivel = self.progresso.isVisible()
+
+        i18n.definir(cod)
+        self.cfg.setValue("idioma", cod)
+        antigo = self.centralWidget()
+        self._montar_ui()
+        antigo.deleteLater()
+
+        self.cb_conj.setCurrentIndex(self.cb_conj.findData(conj))
+        self.abas.setCurrentIndex(aba)
+        self.monitor.setPlainText(monitor)
+        self._mostrar_config(config_tela)
+        self._atualizar_portas_serial()
+        self._atualizar_portas_midi(reabrir=False)
+        self._habilitar(self.info is not None)
+        if self.status:
+            self._mostrar_status(self.status)
+        if tarefa_visivel and self._tarefa_chave:
+            self.progresso.setFormat(f"{t(self._tarefa_chave)} %p%")
+            self.progresso.setVisible(True)
+        chave, kw, pronto = self._rodape_estado
+        if chave == "rodape.conectado" and self.info:
+            self._rodape_conectado(pronto)
+        else:
+            self._rodape(chave, pronto=pronto, **kw)
+
+    def _rodape(self, chave: str, pronto: bool = False, **kw) -> None:
+        self._rodape_estado = (chave, kw, pronto)
+        texto = t(chave, **kw)
+        if pronto:
+            texto += "  " + t("tarefa.pronto")
+        self.lbl_rodape.setText(texto)
+
+    def _mostrar_sobre(self) -> None:
+        caixa = QMessageBox(self)
+        caixa.setWindowTitle(t("topo.sobre"))
+        caixa.setTextFormat(Qt.RichText)
+        caixa.setText(t("sobre.texto", versao=__version__, projeto=projeto.LINK_PROJETO))
+        rotulo = caixa.findChild(QLabel, "qt_msgbox_label")
+        if rotulo:
+            rotulo.setOpenExternalLinks(True)
+        icone = Path(__file__).resolve().parent.parent / "recursos" / "icone.png"
+        if icone.exists():
+            caixa.setIconPixmap(QIcon(str(icone)).pixmap(64, 64))
+        if projeto.LINK_DOACAO:
+            bt = caixa.addButton(t("topo.doar"), QMessageBox.ActionRole)
+            bt.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(projeto.LINK_DOACAO)))
+        caixa.addButton(QMessageBox.Ok)
+        caixa.exec()
+
     # ================================================================= portas
     def _atualizar_portas_serial(self) -> None:
         self.cb_serial.clear()
         ultima = self.cfg.value("serial", "")
         for disp, desc, esp in listar_portas():
-            self.cb_serial.addItem(f"{disp} — {desc}" + ("  (provável ESP32)" if esp else ""), disp)
+            self.cb_serial.addItem(f"{disp} — {desc}" + (t("serial.provavel") if esp else ""), disp)
         i = self.cb_serial.findData(ultima)
         if i >= 0:
             self.cb_serial.setCurrentIndex(i)
         if self.cb_serial.count() == 0:
-            self.cb_serial.addItem("Nenhuma porta encontrada — ligue a pedaleira na USB", None)
+            self.cb_serial.addItem(t("serial.nenhuma"), None)
 
-    def _atualizar_portas_midi(self) -> None:
+    def _indice_midi(self, tipo: str, nome: str) -> int | None:
+        for k in range(self.cb_midi.count()):
+            d = self.cb_midi.itemData(k)
+            if not d or d[0] != tipo:
+                continue
+            if tipo != "porta" or self.cb_midi.itemText(k) == nome:
+                return k
+        return None
+
+    def _atualizar_portas_midi(self, reabrir: bool = True) -> None:
         self.cb_midi.blockSignals(True)
         self.cb_midi.clear()
         if not midi_out.disponivel():
-            self.cb_midi.addItem(f"Saída MIDI indisponível ({midi_out.motivo_indisponivel()})", None)
+            self.cb_midi.addItem(t("midi.indisponivel", motivo=midi_out.motivo_indisponivel()), None)
             self.cb_midi.setEnabled(False)
             self.cb_midi.blockSignals(False)
             return
-        self.cb_midi.addItem("— não repassar MIDI —", ("nenhuma", None))
+        self.cb_midi.addItem(t("midi.nao_repassar"), ("nenhuma", None))
         if midi_out.pode_criar_virtual():
-            self.cb_midi.addItem(f"Criar porta virtual \"{midi_out.NOME_PORTA_VIRTUAL}\"", ("virtual", None))
+            self.cb_midi.addItem(t("midi.criar_virtual", nome=midi_out.NOME_PORTA_VIRTUAL), ("virtual", None))
         portas = midi_out.listar_portas()
         for i, nome in enumerate(portas):
             self.cb_midi.addItem(nome, ("porta", i))
-        escolha = None
-        ultima = self.cfg.value("midi", "")
-        for k in range(self.cb_midi.count()):
-            if self.cb_midi.itemText(k) == ultima:
-                escolha = k
+
+        escolha = self._indice_midi(*self.midi_escolha) if self.midi_escolha[0] else None
         if escolha is None:
             sug = midi_out.porta_sugerida(portas)
             if sug is not None:
@@ -340,15 +434,13 @@ class JanelaPrincipal(QMainWindow):
             elif midi_out.pode_criar_virtual():
                 escolha = 1
         if sys.platform.startswith("win") and midi_out.porta_sugerida(portas) is None:
-            self.lbl_midi.setText("No Windows, instale o <b>loopMIDI</b> (gratuito), crie uma porta "
-                                  "chamada <b>Pedaleira MIDI</b> e clique em ↻. Na DAW, escolha essa "
-                                  "mesma porta como entrada MIDI.")
+            self.lbl_midi.setText(t("midi.dica_windows"))
         else:
-            self.lbl_midi.setText("Na DAW ou no plugin, escolha esta porta como entrada MIDI e use "
-                                  "o <b>MIDI Learn</b>.")
-        self.cb_midi.blockSignals(False)
+            self.lbl_midi.setText(t("midi.dica_geral"))
         self.cb_midi.setCurrentIndex(escolha or 0)
-        self._escolher_midi()
+        self.cb_midi.blockSignals(False)
+        if reabrir:
+            self._escolher_midi()
 
     def _escolher_midi(self) -> None:
         dado = self.cb_midi.currentData()
@@ -356,17 +448,23 @@ class JanelaPrincipal(QMainWindow):
             return
         tipo, idx = dado
         try:
-            if self.saida is None:
-                self.saida = midi_out.SaidaMidi()
             if tipo == "nenhuma":
-                self.saida.fechar(); self.saida = None
-            elif tipo == "virtual":
-                self.saida.abrir_virtual()
+                if self.saida:
+                    self.saida.fechar()
+                self.saida = None
             else:
-                self.saida.abrir_porta(idx)
-            self.cfg.setValue("midi", self.cb_midi.currentText())
+                if self.saida is None:
+                    self.saida = midi_out.SaidaMidi()
+                if tipo == "virtual":
+                    self.saida.abrir_virtual()
+                else:
+                    self.saida.abrir_porta(idx)
+            nome = self.cb_midi.currentText() if tipo == "porta" else ""
+            self.midi_escolha = (tipo, nome)
+            self.cfg.setValue("midi_tipo", tipo)
+            self.cfg.setValue("midi_nome", nome)
         except Exception as e:
-            QMessageBox.warning(self, "Saída MIDI", f"Não consegui abrir a porta MIDI:\n{e}")
+            QMessageBox.warning(self, t("midi.erro_titulo"), t("midi.erro_abrir", erro=e))
 
     # ================================================================= conexão
     def _alternar_conexao(self) -> None:
@@ -375,20 +473,19 @@ class JanelaPrincipal(QMainWindow):
             return
         porta = self.cb_serial.currentData()
         if not porta:
-            QMessageBox.information(self, "Pedaleira", "Ligue a pedaleira na USB e clique em ↻.")
+            QMessageBox.information(self, t("pedaleira.titulo"), t("pedaleira.ligue"))
             return
         try:
-            t = abrir_serial(porta)
+            transporte = abrir_serial(porta)
         except Exception as e:
-            QMessageBox.warning(self, "Pedaleira", f"Não consegui abrir {porta}:\n{e}\n\n"
-                                "Feche outros programas que usem essa porta (Arduino IDE, Hairless...).")
+            QMessageBox.warning(self, t("pedaleira.titulo"), t("pedaleira.erro_abrir", porta=porta, erro=e))
             return
         self.cfg.setValue("serial", porta)
-        self.ped = Pedaleira(t, ao_midi=self._ao_midi_thread,
+        self.ped = Pedaleira(transporte, ao_midi=self._ao_midi_thread,
                              ao_evento=self.ponte.evento.emit, ao_erro=self.ponte.erro.emit)
         self.ped.iniciar()
-        self.bt_conectar.setText("Desconectar")
-        self.lbl_rodape.setText(f"Conectando em {porta}…")
+        self.bt_conectar.setText(t("conexao.desconectar"))
+        self._rodape("rodape.conectando", porta=porta)
         self.info = None
         self._tentativas_ping = 0
         self.ped.ping()
@@ -401,8 +498,9 @@ class JanelaPrincipal(QMainWindow):
             self.ped.fechar()
         self.ped = None
         self.info = None
-        self.bt_conectar.setText("Conectar")
-        self.lbl_rodape.setText("Desconectado")
+        self.status = None
+        self.bt_conectar.setText(t("conexao.conectar"))
+        self._rodape("rodape.desconectado")
         self.lbl_modo.setText("")
         self.progresso.setVisible(False)
         self._habilitar(False)
@@ -415,23 +513,23 @@ class JanelaPrincipal(QMainWindow):
         self._tentativas_ping += 1
         if self._tentativas_ping > 6:
             self.timer_ping.stop()
-            QMessageBox.warning(self, "Pedaleira",
-                                "A porta abriu, mas a pedaleira não respondeu.\n\n"
-                                "Confira se escolheu a porta certa e se o firmware da pedaleira "
-                                "é a versão 1.0 ou mais nova.")
+            QMessageBox.warning(self, t("pedaleira.titulo"), t("pedaleira.nao_respondeu"))
             self._desconectar()
             return
         if not self.ped.ocupado:
             self.ped.ping()
 
     def _ao_conectar(self) -> None:
-        modo = "modo PC" if self.info.modo_pc else "modo Blackbox"
-        self.lbl_rodape.setText(f"Conectado — firmware {self.info.fw}, {modo}")
+        self._rodape_conectado()
         self._habilitar(True)
         self.cb_conj.setCurrentIndex(1 if self.info.modo_pc else 0)
         self.ped.ler_config()
         self.ped.pedir_status()
         self._ler_presets(P.CONJ_BLACKBOX, P.CONJ_PC)
+
+    def _rodape_conectado(self, pronto: bool = False) -> None:
+        self._rodape("rodape.conectado", pronto=pronto, fw=self.info.fw,
+                     modo=t("modo.pc" if self.info.modo_pc else "modo.blackbox"))
 
     def _habilitar(self, sim: bool) -> None:
         for w in (self.bt_ler_presets, self.bt_enviar_presets, self.bt_ler_config,
@@ -442,23 +540,24 @@ class JanelaPrincipal(QMainWindow):
     # ================================================================= eventos
     def _ao_midi_thread(self, msg: bytes) -> None:
         # Chamado na thread da serial: repassa na hora (menor atraso possível)
-        if self.saida:
+        saida = self.saida
+        if saida:
             try:
-                self.saida.enviar(msg)
+                saida.enviar(msg)
             except Exception:
                 pass
         self.ponte.midi.emit(msg)
 
     def _ao_midi_monitor(self, msg: bytes) -> None:
-        destino = f" → {self.saida.nome}" if self.saida else "  (sem saída MIDI)"
+        destino = f" → {self.saida.nome}" if self.saida else t("monitor.sem_saida")
         self.monitor.appendPlainText(midi_out.descrever(msg) + destino)
 
-    def _ao_erro(self, texto: str) -> None:
-        if "Conexão perdida" in texto:
+    def _ao_erro(self, codigo: str, detalhe: str) -> None:
+        if codigo == "conexao_perdida":
             self._desconectar()
-            QMessageBox.warning(self, "Pedaleira", texto)
+            QMessageBox.warning(self, t("pedaleira.titulo"), t("erro.conexao_perdida", detalhe=detalhe))
         else:
-            self.lbl_rodape.setText(texto)
+            self._rodape(f"erro.{codigo}", detalhe=detalhe)
 
     def _ao_evento(self, ev: object) -> None:
         if isinstance(ev, P.Info):
@@ -482,7 +581,7 @@ class JanelaPrincipal(QMainWindow):
             self.config = ev
             self._mostrar_config(ev)
         elif isinstance(ev, P.Nak):
-            self.lbl_rodape.setText(f"A pedaleira recusou o comando 0x{ev.cmd:02X} (erro {ev.erro})")
+            self._rodape("rodape.nak", cmd=f"0x{ev.cmd:02X}", erro=ev.erro)
 
     def _mostrar_status(self, st: P.Status) -> None:
         conj = P.CONJ_PC if st.modo_pc else P.CONJ_BLACKBOX
@@ -492,16 +591,16 @@ class JanelaPrincipal(QMainWindow):
         if nome:
             texto += f"   {nome}"
         if st.modo_nav == 1:
-            texto += "   (escolhendo banco…)"
+            texto += "   " + t("aovivo.escolhendo")
         elif st.modo_nav == 2 and st.banco_pendente is not None:
-            texto += f"   (banco {st.banco_pendente + 1} em espera)"
+            texto += "   " + t("aovivo.espera", n=st.banco_pendente + 1)
         self.lbl_preset.setText(texto)
         self._pintar_blocos(st.blocos)
         if st.modo_pc:
-            self.lbl_modo.setText("Modo PC (USB)")
+            self.lbl_modo.setText(t("aovivo.modo_pc"))
         else:
-            self.lbl_modo.setText("Blackbox: " + ("conectada" if st.ble else "procurando…"))
-        if conj == self._conj():
+            self.lbl_modo.setText(t("aovivo.conectada") if st.ble else t("aovivo.procurando"))
+        if conj == self._conj() and idx < NUM_PRESETS:
             self.tabela.selectRow(idx)
 
     def _pintar_blocos(self, mascara: int) -> None:
@@ -522,7 +621,7 @@ class JanelaPrincipal(QMainWindow):
             self.alterados[c].clear()
             for i in range(NUM_PRESETS):
                 self.ped.ler_preset(c, i)
-        self._iniciar_tarefa("Lendo presets…")
+        self._iniciar_tarefa("tarefa.lendo")
         self._atualizar_botao_enviar()
 
     def _enviar_presets(self) -> None:
@@ -530,13 +629,13 @@ class JanelaPrincipal(QMainWindow):
             return
         c = self._conj()
         if not self.alterados[c]:
-            QMessageBox.information(self, "Presets", "Nenhuma alteração para enviar.")
+            QMessageBox.information(self, t("abas.presets"), t("presets.nada"))
             return
         for i in sorted(self.alterados[c]):
             self.ped.gravar_preset(self.presets[c][i])
         self.ped.confirmar_nomes()
         self.alterados[c].clear()
-        self._iniciar_tarefa("Enviando presets…")
+        self._iniciar_tarefa("tarefa.enviando_presets")
         self._preencher_tabela()
 
     def _preencher_tabela(self) -> None:
@@ -559,7 +658,7 @@ class JanelaPrincipal(QMainWindow):
         nome = QTableWidgetItem(p.nome)
         if i in self.alterados[c]:
             nome.setForeground(QColor("#ffb020"))
-            nome.setToolTip("Alterado — ainda não enviado")
+            nome.setToolTip(t("presets.alterado_tip"))
         self.tabela.setItem(i, 3, nome)
         for b in range(len(P.BLOCOS)):
             it = QTableWidgetItem()
@@ -588,13 +687,14 @@ class JanelaPrincipal(QMainWindow):
         self.alterados[c].add(i)
         self._preenchendo = True
         self.tabela.item(i, 3).setForeground(QColor("#ffb020"))
+        self.tabela.item(i, 3).setToolTip(t("presets.alterado_tip"))
         self._preenchendo = False
         self._atualizar_botao_enviar()
 
     def _atualizar_botao_enviar(self) -> None:
         c = self._conj()
         n = len(self.alterados.get(c, ())) if c is not None else 0
-        self.bt_enviar_presets.setText(f"Enviar alterações ({n})" if n else "Enviar alterações")
+        self.bt_enviar_presets.setText(t("presets.enviar_n", n=n) if n else t("presets.enviar"))
 
     # ================================================================= config
     def _mostrar_config(self, c: P.Config) -> None:
@@ -617,37 +717,34 @@ class JanelaPrincipal(QMainWindow):
             return
         c = self._config_da_tela()
         if 20 in c.cc_ble:
-            if QMessageBox.question(self, "Atenção", "O CC 20 derruba o Bluetooth da Blackbox v23. "
-                                    "Enviar mesmo assim?") != QMessageBox.Yes:
+            if QMessageBox.question(self, t("config.atencao"), t("config.cc20")) != QMessageBox.Yes:
                 return
         self.ped.gravar_config(c)
         self.ped.ler_config()
-        self._iniciar_tarefa("Enviando configurações…")
+        self._iniciar_tarefa("tarefa.enviando_config")
 
     # ================================================================= backup
     def _salvar_backup(self) -> None:
         if self.ped and self.ped.ocupado:
-            QMessageBox.information(self, "Backup", "Espere terminar a leitura da pedaleira.")
+            QMessageBox.information(self, t("abas.backup"), t("backup.espere"))
             return
-        caminho, _ = QFileDialog.getSaveFileName(self, "Salvar backup", str(Path.home() / "pedaleira-backup.json"),
-                                                 "Backup da pedaleira (*.json)")
+        caminho, _ = QFileDialog.getSaveFileName(self, t("backup.salvar"),
+                                                 str(Path.home() / "pedaleira-backup.json"), t("backup.filtro"))
         if not caminho:
             return
         backup.salvar(caminho, self._config_da_tela(), self.presets, self.info.fw if self.info else "")
-        self.lbl_rodape.setText(f"Backup salvo em {caminho}")
+        self._rodape("backup.salvo", caminho=caminho)
 
     def _abrir_backup(self) -> None:
-        caminho, _ = QFileDialog.getOpenFileName(self, "Abrir backup", str(Path.home()),
-                                                 "Backup da pedaleira (*.json)")
+        caminho, _ = QFileDialog.getOpenFileName(self, t("backup.abrir"), str(Path.home()), t("backup.filtro"))
         if not caminho:
             return
         try:
             config, presets = backup.carregar(caminho)
         except Exception as e:
-            QMessageBox.warning(self, "Backup", f"Não consegui ler o arquivo:\n{e}")
+            QMessageBox.warning(self, t("abas.backup"), t("backup.erro_ler", erro=e))
             return
-        if QMessageBox.question(self, "Backup", "Enviar este backup para a pedaleira agora? "
-                                "Isso substitui as configurações e presets atuais dela.") != QMessageBox.Yes:
+        if QMessageBox.question(self, t("abas.backup"), t("backup.confirmar")) != QMessageBox.Yes:
             return
         self._mostrar_config(config)
         for conj, lista in presets.items():
@@ -659,12 +756,13 @@ class JanelaPrincipal(QMainWindow):
         self.ped.confirmar_nomes()
         self.ped.ler_config()
         self._preencher_tabela()
-        self._iniciar_tarefa("Restaurando backup…")
+        self._iniciar_tarefa("tarefa.restaurando")
 
     # ================================================================= progresso
-    def _iniciar_tarefa(self, texto: str) -> None:
+    def _iniciar_tarefa(self, chave: str) -> None:
+        self._tarefa_chave = chave
         self._tarefa_total = max(self._tarefa_total, self.ped.pedidos_na_fila() if self.ped else 0)
-        self.progresso.setFormat(f"{texto} %p%")
+        self.progresso.setFormat(f"{t(chave)} %p%")
         self.progresso.setVisible(True)
 
     def _atualizar_progresso(self) -> None:
@@ -676,12 +774,17 @@ class JanelaPrincipal(QMainWindow):
         if resta == 0:
             self.progresso.setVisible(False)
             self._tarefa_total = 0
-            self.lbl_rodape.setText(self.lbl_rodape.text().split("  ✔")[0] + "  ✔ pronto")
+            self._tarefa_chave = ""
+            chave, kw, _ = self._rodape_estado
+            if chave == "rodape.conectado" and self.info:
+                self._rodape_conectado(pronto=True)
+            else:
+                self._rodape(chave, pronto=True, **kw)
 
     # ================================================================= fechar
     def closeEvent(self, e) -> None:
         if any(self.alterados.values()):
-            r = QMessageBox.question(self, "Sair", "Há alterações de presets que não foram enviadas. Sair mesmo assim?")
+            r = QMessageBox.question(self, t("sair.titulo"), t("sair.msg"))
             if r != QMessageBox.Yes:
                 e.ignore()
                 return
@@ -705,6 +808,7 @@ def aplicar_tema(app: QApplication) -> None:
     p.setColor(QPalette.HighlightedText, QColor("#001018"))
     p.setColor(QPalette.ToolTipBase, QColor("#232836"))
     p.setColor(QPalette.ToolTipText, QColor("#e6e8ee"))
+    p.setColor(QPalette.Link, QColor("#22c3ff"))
     app.setPalette(p)
 
 

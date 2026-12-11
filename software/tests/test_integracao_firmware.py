@@ -61,7 +61,7 @@ class TransporteSimulado:
 def conectar(modo=""):
     t = TransporteSimulado(modo)
     eventos, midi, erros = [], [], []
-    ped = Pedaleira(t, midi.append, eventos.append, erros.append)
+    ped = Pedaleira(t, midi.append, eventos.append, lambda codigo, detalhe: erros.append((codigo, detalhe)))
     ped.iniciar()
     return t, ped, eventos, midi, erros
 

@@ -1,13 +1,13 @@
 # Pedaleira MIDI
 
-🇧🇷 [Versão em português](README.md)
+🇧🇷 [Português](README.md) · 🇪🇸 [Español](README.es.md)
 
 An **8-switch ESP32 MIDI foot controller** for the **M-Vave Blackbox** (wireless, over
 Bluetooth) and for **DAWs and plugins on your computer** (over USB). It comes with its own
 app to configure everything without touching the code.
 
-> "Pedaleira" is Portuguese for "pedalboard / foot controller". The app and the OLED
-> messages are currently in Portuguese.
+> "Pedaleira" is Portuguese for "pedalboard / foot controller". The app is available in
+> English, Portuguese and Spanish; the OLED messages are currently in Portuguese.
 
 ![Pedaleira MIDI app](docs/img/programa.png)
 
@@ -19,7 +19,7 @@ app to configure everything without touching the code.
 * **Direct Bluetooth to the Blackbox**, no phone or computer in between.
 * **PC mode:** the same controller drives DAWs and plugins over USB.
 * **Wireless firmware update** from your phone.
-* **Pedaleira MIDI app** (Windows, Linux, macOS): MIDI bridge, preset and color editor, monitor and backup.
+* **Pedaleira MIDI app** (Windows, Linux, macOS) in **English, Portuguese and Spanish**: MIDI bridge, preset and color editor, monitor and backup.
 
 ## Documentation
 
@@ -77,6 +77,12 @@ FWSIM=../firmware/simulador/build/fwsim python -m pytest
 The tests include a real conversation between the app and the firmware compiled in the
 simulator. GitHub Actions runs the tests on every push and builds `PedaleiraMIDI.exe`. A `v*`
 tag publishes a release.
+
+## Support the project
+
+If the controller is useful to you, please consider a donation: use the **❤ Sponsor** button
+at the top of this page or the **♥ Donate** button inside the app. Every bit helps keep the
+project alive and funds new features.
 
 ## License
 

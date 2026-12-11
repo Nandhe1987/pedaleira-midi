@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import sys
 
+from .i18n import t
+
 NOME_PORTA_VIRTUAL = "Pedaleira MIDI"
 
 try:
@@ -101,7 +103,7 @@ def descrever(msg: bytes) -> str:
         return ""
     st, canal = msg[0] & 0xF0, (msg[0] & 0x0F) + 1
     if st == 0xC0 and len(msg) >= 2:
-        return f"Program Change {msg[1]}  (preset {msg[1] + 1})  canal {canal}"
+        return t("midi.pc", n=msg[1], p=msg[1] + 1, c=canal)
     if st == 0xB0 and len(msg) >= 3:
-        return f"Control Change {msg[1]} = {msg[2]}  canal {canal}"
+        return t("midi.cc", n=msg[1], v=msg[2], c=canal)
     return " ".join(f"{b:02X}" for b in msg)

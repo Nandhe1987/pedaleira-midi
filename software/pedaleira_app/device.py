@@ -3,7 +3,9 @@
 Uma thread lê a serial continuamente:
   * mensagens MIDI normais são repassadas na hora (callback `ao_midi`);
   * mensagens SysEx do projeto viram objetos (Info, Status, Preset...) e
-    são entregues pelo callback `ao_evento`.
+    são entregues pelo callback `ao_evento`;
+  * problemas vão para `ao_erro(codigo, detalhe)`, com código fixo
+    ("conexao_perdida", "sem_resposta", "falha_envio") para a interface traduzir.
 
 Pedidos que esperam resposta (ler/gravar preset, config...) entram numa fila
 e são enviados um de cada vez, para não estourar o buffer de recepção do
@@ -88,11 +90,11 @@ class Pedaleira:
     def __init__(self, transporte: Transporte,
                  ao_midi: Callable[[bytes], None] | None = None,
                  ao_evento: Callable[[object], None] | None = None,
-                 ao_erro: Callable[[str], None] | None = None) -> None:
+                 ao_erro: Callable[[str, str], None] | None = None) -> None:
         self._t = transporte
         self.ao_midi = ao_midi or (lambda b: None)
         self.ao_evento = ao_evento or (lambda e: None)
-        self.ao_erro = ao_erro or (lambda m: None)
+        self.ao_erro = ao_erro or (lambda codigo, detalhe: None)
         self._parser = MidiStreamParser()
         self._fila: queue.Queue[_Pedido] = queue.Queue()
         self._pendente: _Pedido | None = None
@@ -140,7 +142,7 @@ class Pedaleira:
             try:
                 dados = self._t.read(256)
             except Exception as e:                # cabo removido, porta fechada...
-                self.ao_erro(f"Conexão perdida: {e}")
+                self.ao_erro("conexao_perdida", str(e))
                 return
             if dados:
                 for tipo, msg in self._parser.feed(dados):
@@ -168,7 +170,7 @@ class Pedaleira:
                 return
             self._pendente.tentativas -= 1
             if self._pendente.tentativas <= 0:
-                self.ao_erro(f"Sem resposta da pedaleira (comando 0x{self._pendente.dados[3]:02X})")
+                self.ao_erro("sem_resposta", f"0x{self._pendente.dados[3]:02X}")
                 self._pendente = None
                 return
             self._enviar(self._pendente)        # nova tentativa
@@ -188,4 +190,4 @@ class Pedaleira:
         try:
             self._t.write(pedido.dados)
         except Exception as e:
-            self.ao_erro(f"Falha ao enviar: {e}")
+            self.ao_erro("falha_envio", str(e))

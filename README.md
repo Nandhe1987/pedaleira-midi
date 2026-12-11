@@ -1,6 +1,6 @@
 # Pedaleira MIDI
 
-🇬🇧 [English version](README.en.md)
+🇬🇧 [English](README.en.md) · 🇪🇸 [Español](README.es.md)
 
 Controladora MIDI de **8 pedais com ESP32** para a **M-Vave Blackbox** (sem fio, via
 Bluetooth) e para **DAWs e plugins no computador** (via USB). Vem com um programa
@@ -16,7 +16,7 @@ próprio para configurar tudo sem mexer no código.
 * **Bluetooth direto na Blackbox**, sem celular nem computador no meio.
 * **Modo PC:** a mesma pedaleira controla DAWs e plugins pela USB.
 * **Atualização sem fio:** um firmware novo pode ser enviado pelo celular.
-* **Programa Pedaleira MIDI** (Windows, Linux e Mac): ponte MIDI, editor de presets e de cores, monitor e backup.
+* **Programa Pedaleira MIDI** (Windows, Linux e Mac), em **português, inglês e espanhol**: ponte MIDI, editor de presets e de cores, monitor e backup.
 
 ## Documentação
 
@@ -74,6 +74,12 @@ FWSIM=../firmware/simulador/build/fwsim python -m pytest
 Os testes incluem a conversa real entre o programa e o firmware compilado no simulador.
 O GitHub Actions roda os testes a cada envio e gera o `PedaleiraMIDI.exe`. Uma tag
 `v*` publica a versão em *Releases*.
+
+## Apoie o projeto
+
+Se a pedaleira foi útil para você, considere fazer uma doação: use o botão **❤ Sponsor**
+no topo desta página ou o botão **♥ Doar** dentro do programa. Toda ajuda mantém o
+projeto vivo e financia novas funções.
 
 ## Licença
 
